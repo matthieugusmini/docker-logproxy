@@ -45,7 +45,11 @@ func handleLogs(dockerLogSvc DockerLogService) http.HandlerFunc {
 		defer logs.Close()
 
 		w.Header().Set("Content-Type", "text/plain")
-		_, _ = io.Copy(newResponseStreamer(w), logs)
+		if _, err := io.Copy(newResponseStreamer(w), logs); err != nil {
+			// Abort the partial response; net/http recovers this without a stack trace.
+			// https://pkg.go.dev/net/http#ErrAbortHandler
+			panic(http.ErrAbortHandler)
+		}
 	}
 }
 
@@ -65,8 +69,8 @@ func newResponseStreamer(rw http.ResponseWriter) *responseStreamer {
 
 func (rs *responseStreamer) Write(p []byte) (int, error) {
 	n, err := rs.rw.Write(p)
-	if n > 0 {
-		rs.rc.Flush()
+	if err == nil && n > 0 {
+		err = rs.rc.Flush()
 	}
 	return n, err
 }
